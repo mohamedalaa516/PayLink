@@ -15,16 +15,17 @@ import {
 
 @Injectable()
 export class PaymentStateMachine {
-  private readonly states: Record<PaymentStatus, PaymentState> = {
-    [PaymentStatus.INITIATED]: new InitiatedState(),
-    [PaymentStatus.FUNDS_HELD]: new FundsHeldState(),
-    [PaymentStatus.SENT_TO_BILLER]: new SentToBillerState(),
-    [PaymentStatus.COMPLETED]: new CompletedState(),
-    [PaymentStatus.FAILED]: new FailedState(),
-    [PaymentStatus.UNKNOWN]: new UnknownState(),
-    [PaymentStatus.REJECTED]: new RejectedState(),
-    [PaymentStatus.REFUNDED]: new RefundedState(),
-  };
+  private readonly states: Readonly<Record<PaymentStatus, PaymentState>> =
+    Object.freeze({
+      [PaymentStatus.INITIATED]: new InitiatedState(),
+      [PaymentStatus.FUNDS_HELD]: new FundsHeldState(),
+      [PaymentStatus.SENT_TO_BILLER]: new SentToBillerState(),
+      [PaymentStatus.COMPLETED]: new CompletedState(),
+      [PaymentStatus.FAILED]: new FailedState(),
+      [PaymentStatus.UNKNOWN]: new UnknownState(),
+      [PaymentStatus.REJECTED]: new RejectedState(),
+      [PaymentStatus.REFUNDED]: new RefundedState(),
+    });
 
   canTransition(from: PaymentStatus, to: PaymentStatus): boolean {
     return this.states[from].canTransitionTo(to);
@@ -36,6 +37,10 @@ export class PaymentStateMachine {
     }
 
     return to;
+  }
+
+  getAllowedTransitions(status: PaymentStatus): ReadonlyArray<PaymentStatus> {
+    return this.states[status].getAllowedTransitions();
   }
 
   isFinalState(status: PaymentStatus): boolean {

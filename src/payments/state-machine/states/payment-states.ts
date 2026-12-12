@@ -9,6 +9,10 @@ abstract class BasePaymentState implements PaymentState {
     return this.allowedTransitions.has(next);
   }
 
+  getAllowedTransitions(): ReadonlyArray<PaymentStatus> {
+    return Object.freeze(Array.from(this.allowedTransitions));
+  }
+
   isFinal(): boolean {
     return this.allowedTransitions.size === 0;
   }

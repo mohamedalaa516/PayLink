@@ -3,20 +3,27 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { IdempotencyService } from '../idempotency';
 import {
+  BILLER_CATALOG_VALIDATOR,
   BILLER_ADAPTER_FACTORY,
   FEE_CALCULATOR,
   FRAUD_CHECK_SERVICE,
   NOTIFICATION_SERVICE,
+  PAYMENT_FINANCIAL_RECORDER,
+  PAYMENT_RUNTIME_RULES,
   PAYMENT_REPOSITORY,
   WALLET_LEDGER_SERVICE,
   type IBillerAdapterFactory,
+  type IBillerCatalogValidator,
   type IFeeCalculator,
   type IFraudCheckService,
   type INotificationService,
   type IPaymentRepository,
+  type IPaymentFinancialRecorder,
+  type IPaymentRuntimeRules,
   type IWalletLedgerService,
   type PaymentEntity,
 } from '../interfaces/payment-dependencies.interfaces';
@@ -31,6 +38,7 @@ export interface ProcessPaymentDto {
   readonly billerCategory: string;
   readonly accountNumber: string;
   readonly billAmount: number;
+  readonly verificationTier?: 'basic' | 'verified';
   readonly promoCode?: string;
   readonly agentId?: string;
 }
@@ -53,7 +61,16 @@ export class PaymentProcessorService {
     private readonly billerAdapterFactory: IBillerAdapterFactory,
     @Inject(PAYMENT_REPOSITORY)
     private readonly paymentRepository: IPaymentRepository,
-  ) {}
+    @Optional()
+    @Inject(BILLER_CATALOG_VALIDATOR)
+    private readonly billerCatalogValidator?: IBillerCatalogValidator,
+    @Optional()
+    @Inject(PAYMENT_FINANCIAL_RECORDER)
+    private readonly financialRecorder?: IPaymentFinancialRecorder,
+    @Optional()
+    @Inject(PAYMENT_RUNTIME_RULES)
+    private readonly paymentRuntimeRules?: IPaymentRuntimeRules,
+  ) { }
 
   async processPayment(dto: ProcessPaymentDto): Promise<PaymentEntity> {
     const idempotencyResult =
@@ -68,7 +85,19 @@ export class PaymentProcessorService {
     }
 
     try {
-      const { feeAmount, totalAmount } = this.feeCalculator.calculate({
+      await this.billerCatalogValidator?.assertServiceAvailable(dto.billerCode);
+      const runtimeRules = await this.paymentRuntimeRules?.getPaymentRules(
+        dto.billerCode,
+        dto.verificationTier ?? 'basic',
+      );
+      if (
+        runtimeRules &&
+        (dto.billAmount < Number(runtimeRules.minPayment) ||
+          dto.billAmount > Number(runtimeRules.maxPayment))
+      ) {
+        throw new BadRequestException('Payment amount is outside the configured bounds');
+      }
+      const { feeAmount, totalAmount } = await this.feeCalculator.calculate({
         billerCategory: dto.billerCategory,
         billAmount: dto.billAmount,
         promoCode: dto.promoCode,
@@ -93,6 +122,7 @@ export class PaymentProcessorService {
         userId: dto.userId,
         billAmount: dto.billAmount,
         idempotencyKey: dto.idempotencyKey,
+        ...(runtimeRules ? { dailyLimit: runtimeRules.dailyLimit } : {}),
       });
 
       if (!fraudResult.passed) {
@@ -190,6 +220,13 @@ export class PaymentProcessorService {
         payment,
       );
 
+      if (
+        payment.status === PaymentStatus.COMPLETED ||
+        payment.status === PaymentStatus.REFUNDED
+      ) {
+        await this.recordFinancialSafely(payment);
+      }
+
       void this.notifySafely(payment);
 
       return payment;
@@ -239,6 +276,7 @@ export class PaymentProcessorService {
       });
 
       payment = await this.paymentRepository.update(payment);
+      await this.recordFinancialSafely(payment);
       void this.notifySafely(payment);
       return payment;
     }
@@ -263,6 +301,7 @@ export class PaymentProcessorService {
         PaymentStatus.REFUNDED,
       );
       payment = await this.paymentRepository.update(payment);
+      await this.recordFinancialSafely(payment);
       void this.notifySafely(payment);
       return payment;
     }
@@ -287,8 +326,17 @@ export class PaymentProcessorService {
 
     const updated = await this.paymentRepository.update(payment);
     await this.idempotencyService.markCompleted(userId, idempotencyKey, updated);
+    await this.recordFinancialSafely(updated);
     void this.notifySafely(updated);
     return updated;
+  }
+
+  private async recordFinancialSafely(payment: PaymentEntity): Promise<void> {
+    try {
+      await this.financialRecorder?.record(payment);
+    } catch {
+      // Reporting persistence must not change the outcome of an external payment.
+    }
   }
 
   private async notifySafely(payment: PaymentEntity): Promise<void> {

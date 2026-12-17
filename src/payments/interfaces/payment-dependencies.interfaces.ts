@@ -6,11 +6,15 @@ export const FEE_CALCULATOR = Symbol('FEE_CALCULATOR');
 export const NOTIFICATION_SERVICE = Symbol('NOTIFICATION_SERVICE');
 export const BILLER_ADAPTER_FACTORY = Symbol('BILLER_ADAPTER_FACTORY');
 export const PAYMENT_REPOSITORY = Symbol('PAYMENT_REPOSITORY');
+export const BILLER_CATALOG_VALIDATOR = Symbol('BILLER_CATALOG_VALIDATOR');
+export const PAYMENT_FINANCIAL_RECORDER = Symbol('PAYMENT_FINANCIAL_RECORDER');
+export const PAYMENT_RUNTIME_RULES = Symbol('PAYMENT_RUNTIME_RULES');
 
 export interface FraudValidationInput {
   readonly userId: string;
   readonly billAmount: number;
   readonly idempotencyKey: string;
+  readonly dailyLimit?: string;
 }
 
 export interface FraudValidationResult {
@@ -66,7 +70,20 @@ export interface FeeCalculationResult {
 }
 
 export interface IFeeCalculator {
-  calculate(input: FeeCalculationInput): FeeCalculationResult;
+  calculate(
+    input: FeeCalculationInput,
+  ): FeeCalculationResult | Promise<FeeCalculationResult>;
+}
+
+export interface IBillerCatalogValidator {
+  assertServiceAvailable(code: string): Promise<void>;
+}
+
+export interface IPaymentRuntimeRules {
+  getPaymentRules(
+    code: string,
+    verificationTier: 'basic' | 'verified',
+  ): Promise<{ dailyLimit: string; minPayment: string; maxPayment: string }>;
 }
 
 export interface PaymentStatusNotificationInput {
@@ -120,6 +137,11 @@ export interface PaymentEntity {
   billerReference?: string;
   failureReason?: string;
   agentId?: string;
+  commissionAmount?: number;
+}
+
+export interface IPaymentFinancialRecorder {
+  record(payment: PaymentEntity): Promise<void>;
 }
 
 export type CreatePaymentInput = Omit<PaymentEntity, 'id'>;

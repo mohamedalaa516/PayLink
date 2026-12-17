@@ -3,11 +3,14 @@
 /node_modules
 /build
 
+<<<<<<< HEAD
 
 #ai agent
 /.agents
 AGENTS.md
 
+=======
+>>>>>>> ee9e5e3 (setup nestjs and db)
 # TypeScript build cache
 *.tsbuildinfo
 

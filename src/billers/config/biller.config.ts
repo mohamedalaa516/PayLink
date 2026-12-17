@@ -19,7 +19,7 @@ export function loadBillerConfig(
 
   return {
     electroCoBaseUrl: env.ELECTROCO_BASE_URL || 'http://electroco:4001',
-    electroCoApiVersion: env.ELECTROCO_API_VERSION === 'v2' ? 'v2' : 'v1',
+    electroCoApiVersion: env.ELECTROCO_API_VERSION === 'v1' ? 'v1' : 'v2',
     electroCoHmacSecret: env.ELECTROCO_HMAC_SECRET || 'electroco-v2-secret',
     aquaCoBaseUrl: env.AQUACO_BASE_URL || 'http://aquaco:4002',
     topUpNetBaseUrl: env.TOPUPNET_BASE_URL || 'http://topupnet:4003',

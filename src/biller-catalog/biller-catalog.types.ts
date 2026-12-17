@@ -1,4 +1,3 @@
-// biller-catalog/biller-catalog.types.ts
 export enum FeeStrategyType {
   FIXED = 'FIXED',
   PERCENTAGE = 'PERCENTAGE',

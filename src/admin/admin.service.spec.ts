@@ -53,8 +53,8 @@ describe('AdminService runtime configuration', () => {
                 'promotions',
                 {
                     SUMMER: {
-                        startAt: '2026-08-02T00:00:00Z',
-                        endAt: '2026-08-01T00:00:00Z',
+                        startAt: '2026-08-02T00:00:00+02:00',
+                        endAt: '2026-08-01T00:00:00+02:00',
                         value: '1.00',
                     },
                 },
@@ -62,6 +62,23 @@ describe('AdminService runtime configuration', () => {
                 'invalid promotion test',
             ),
         ).rejects.toThrow('must have a valid window');
+    });
+
+    it('requires zero-fee promotions to identify their biller', async () => {
+        await expect(
+            service.updateConfiguration(
+                'promotions',
+                {
+                    FREE_BILL: {
+                        type: 'ZERO_FEE',
+                        startAt: '2026-12-01T00:00:00+02:00',
+                        endAt: '2026-12-31T23:59:59+02:00',
+                    },
+                },
+                'admin-1',
+                'missing biller test',
+            ),
+        ).rejects.toThrow('requires an uppercase billerCode');
     });
 
     it('uses the latest persisted fee rule for each calculation', async () => {
@@ -81,6 +98,97 @@ describe('AdminService runtime configuration', () => {
         expect(
             await calculator.calculate({ billerCategory: 'ELECTRICITY', billAmount: 350 }),
         ).toEqual({ feeAmount: 3, totalAmount: 353 });
+    });
+
+    it('calculates fixed, percentage with minimum, and tiered fees at boundaries', async () => {
+        const configReader = {
+            getConfiguration: jest.fn(async (key: string) => key === 'fees'
+                ? {
+                    ELECTRICITY: { type: 'FIXED', value: '2.50' },
+                    WATER: { type: 'FIXED', value: '2.50' },
+                    MOBILE: { type: 'PERCENTAGE', value: '1.50', minimum: '1.00' },
+                    INTERNET: {
+                        type: 'TIERED',
+                        threshold: '200.00',
+                        lowerFee: '2.00',
+                        aboveFee: '4.00',
+                    },
+                }
+                : {}),
+        } as unknown as AdminService;
+        const calculator = new RuntimeFeeCalculator(configReader);
+
+        await expect(calculator.calculate({ billerCategory: 'ELECTRICITY', billAmount: 350 }))
+            .resolves.toEqual({ feeAmount: 2.5, totalAmount: 352.5 });
+        await expect(calculator.calculate({ billerCategory: 'WATER', billAmount: 150 }))
+            .resolves.toEqual({ feeAmount: 2.5, totalAmount: 152.5 });
+        await expect(calculator.calculate({ billerCategory: 'MOBILE', billAmount: 103 }))
+            .resolves.toEqual({ feeAmount: 1.55, totalAmount: 104.55 });
+        await expect(calculator.calculate({ billerCategory: 'MOBILE', billAmount: 50 }))
+            .resolves.toEqual({ feeAmount: 1, totalAmount: 51 });
+        await expect(calculator.calculate({ billerCategory: 'INTERNET', billAmount: 200 }))
+            .resolves.toEqual({ feeAmount: 2, totalAmount: 202 });
+        await expect(calculator.calculate({ billerCategory: 'INTERNET', billAmount: 200.01 }))
+            .resolves.toEqual({ feeAmount: 4, totalAmount: 204.01 });
+    });
+
+    it('waives fees only for the matching biller during a zero-fee promotion window', async () => {
+        const configReader = {
+            getConfiguration: jest.fn(async (key: string) => key === 'fees'
+                ? { ELECTRICITY: { type: 'FIXED', value: '2.50' } }
+                : {
+                    FREE_ELECTROCO: {
+                        type: 'ZERO_FEE',
+                        billerCode: 'ELECTROCO',
+                        startAt: new Date(Date.now() - 60_000).toISOString(),
+                        endAt: new Date(Date.now() + 60_000).toISOString(),
+                    },
+                }),
+        } as unknown as AdminService;
+        const calculator = new RuntimeFeeCalculator(configReader);
+
+        await expect(calculator.calculate({
+            billerCategory: 'ELECTRICITY',
+            billerCode: 'ELECTROCO',
+            billAmount: 350,
+        })).resolves.toEqual({ feeAmount: 0, totalAmount: 350 });
+        await expect(calculator.calculate({
+            billerCategory: 'ELECTRICITY',
+            billerCode: 'OTHERCO',
+            billAmount: 350,
+        })).resolves.toEqual({ feeAmount: 2.5, totalAmount: 352.5 });
+    });
+});
+
+describe('AdminService agent payment limits', () => {
+    it('returns the configured agent daily limit and effective payment bounds', async () => {
+        const services = {
+            findOne: jest.fn().mockResolvedValue({ minAmount: '5.00', maxAmount: '10000.00' }),
+        } as unknown as Repository<BillerServiceEntity>;
+        const configurations = {
+            findOne: jest.fn().mockResolvedValue({
+                value: {
+                    agent: {
+                        dailyLimit: '12000.00',
+                        minPayment: '10.00',
+                        maxPayment: '8000.00',
+                    },
+                },
+            }),
+        } as unknown as Repository<RuntimeConfigurationEntity>;
+        const service = new AdminService(
+            {} as Repository<BillerEntity>,
+            services,
+            configurations,
+            {} as Repository<PaymentFinancialRecordEntity>,
+            {} as DataSource,
+        );
+
+        await expect(service.getPaymentRules('WATER', 'agent')).resolves.toEqual({
+            dailyLimit: '12000.00',
+            minPayment: '10.00',
+            maxPayment: '8000.00',
+        });
     });
 });
 

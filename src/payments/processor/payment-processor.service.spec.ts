@@ -7,6 +7,7 @@ import type {
   IFeeCalculator,
   IFraudCheckService,
   INotificationService,
+  IPaymentRuntimeRules,
   IPaymentRepository,
   IWalletLedgerService,
   PaymentEntity,
@@ -57,6 +58,7 @@ describe('PaymentProcessorService', () => {
       holdFunds: jest.fn().mockResolvedValue({ success: true }),
       captureHold: jest.fn().mockResolvedValue(undefined),
       releaseHold: jest.fn().mockResolvedValue(undefined),
+      reverseCommission: jest.fn().mockResolvedValue(undefined),
     };
 
     feeCalculator = {
@@ -123,6 +125,7 @@ describe('PaymentProcessorService', () => {
         paymentId: 'pay-001',
         amount: 352.5,
         feeAmount: 2.5,
+        commissionAmount: 0,
         agentId: undefined,
       });
       expect(notificationService.notifyPaymentStatus).toHaveBeenCalledWith({
@@ -180,6 +183,56 @@ describe('PaymentProcessorService', () => {
       expect(result.failureReason).toBe('Insufficient available balance');
       expect(billerAdapter.sendPayment).not.toHaveBeenCalled();
       expect(walletLedgerService.captureHold).not.toHaveBeenCalled();
+    });
+
+    it('credits 40 percent of the fee as agent commission only after biller confirmation', async () => {
+      const result = await service.processPayment({ ...baseDto, agentId: 'agent-1' });
+
+      expect(result.status).toBe(PaymentStatus.COMPLETED);
+      expect(result.commissionAmount).toBe(1);
+      expect(walletLedgerService.captureHold).toHaveBeenCalledWith({
+        walletId: 'wallet-1',
+        paymentId: 'pay-001',
+        amount: 352.5,
+        feeAmount: 2.5,
+        commissionAmount: 1,
+        agentId: 'agent-1',
+      });
+    });
+
+    it('uses the agent daily limit tier whenever an agent initiates a payment', async () => {
+      const paymentRuntimeRules: jest.Mocked<IPaymentRuntimeRules> = {
+        getPaymentRules: jest.fn().mockResolvedValue({
+          dailyLimit: '12000.00',
+          minPayment: '5.00',
+          maxPayment: '10000.00',
+        }),
+      };
+      const processor = new PaymentProcessorService(
+        stateMachine,
+        idempotencyService,
+        retryScheduler,
+        fraudCheckService,
+        walletLedgerService,
+        feeCalculator,
+        notificationService,
+        billerAdapterFactory,
+        paymentRepository,
+        undefined,
+        undefined,
+        paymentRuntimeRules,
+      );
+
+      await processor.processPayment({
+        ...baseDto,
+        agentId: 'agent-1',
+        verificationTier: 'verified',
+      });
+
+      expect(paymentRuntimeRules.getPaymentRules).toHaveBeenCalledWith('ELECTROCO', 'agent');
+      expect(fraudCheckService.validate).toHaveBeenCalledWith(expect.objectContaining({
+        dailyLimit: '12000.00',
+      }));
     });
 
     it('handles biller REFUSED: SENT_TO_BILLER -> FAILED -> REFUNDED and releases hold', async () => {
@@ -289,6 +342,21 @@ describe('PaymentProcessorService', () => {
       );
     });
 
+    it('calculates and captures agent commission when an unknown payment later confirms', async () => {
+      paymentRepository.findById.mockResolvedValue(
+        createUnknownPayment({ agentId: 'agent-1' }),
+      );
+      billerAdapter.queryPaymentStatus.mockResolvedValue({ outcome: 'CONFIRMED' });
+
+      const result = await service.retryUnknownPayment('pay-unknown-1');
+
+      expect(result.commissionAmount).toBe(1);
+      expect(walletLedgerService.captureHold).toHaveBeenCalledWith(expect.objectContaining({
+        commissionAmount: 1,
+        agentId: 'agent-1',
+      }));
+    });
+
     it('resolves UNKNOWN -> FAILED -> REFUNDED when biller refuses on retry', async () => {
       paymentRepository.findById.mockResolvedValue(createUnknownPayment());
       billerAdapter.queryPaymentStatus.mockResolvedValue({
@@ -359,6 +427,25 @@ describe('PaymentProcessorService', () => {
       await expect(
         service.retryUnknownPayment('pay-unknown-1'),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('reverses recorded commission for a completed agent payment', async () => {
+      paymentRepository.findById.mockResolvedValue(createUnknownPayment({
+        status: PaymentStatus.COMPLETED,
+        agentId: 'agent-1',
+        commissionAmount: 1,
+      }));
+
+      await service.reverseAgentCommission('pay-unknown-1', 'refund approved');
+
+      expect(walletLedgerService.reverseCommission).toHaveBeenCalledWith({
+        walletId: 'wallet-1',
+        paymentId: 'pay-unknown-1',
+        agentId: 'agent-1',
+        amount: 1,
+        reason: 'refund approved',
+        idempotencyKey: 'commission-reversal:pay-unknown-1',
+      });
     });
   });
 });

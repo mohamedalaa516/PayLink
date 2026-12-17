@@ -71,8 +71,8 @@ export class CreateAdminCatalog1770000000000 implements MigrationInterface {
     );
     await queryRunner.query(`
       INSERT INTO runtime_configurations (key, value, updated_by) VALUES
-        ('fees', '{"ELECTRICITY":{"type":"FIXED","value":"2.50"},"WATER":{"type":"FIXED","value":"2.00"},"MOBILE":{"type":"PERCENTAGE","value":"1.50"},"INTERNET":{"type":"FIXED","value":"2.50"}}'::jsonb, 'system'),
-        ('limits', '{"basic":{"dailyLimit":"5000.00","minPayment":"5.00","maxPayment":"10000.00"},"verified":{"dailyLimit":"30000.00","minPayment":"5.00","maxPayment":"10000.00"}}'::jsonb, 'system'),
+        ('fees', '{"ELECTRICITY":{"type":"FIXED","value":"2.50"},"WATER":{"type":"FIXED","value":"2.50"},"MOBILE":{"type":"PERCENTAGE","value":"1.50","minimum":"1.00"},"INTERNET":{"type":"TIERED","threshold":"200.00","lowerFee":"2.00","aboveFee":"4.00"}}'::jsonb, 'system'),
+        ('limits', '{"basic":{"dailyLimit":"5000.00","minPayment":"5.00","maxPayment":"10000.00"},"verified":{"dailyLimit":"30000.00","minPayment":"5.00","maxPayment":"10000.00"},"agent":{"dailyLimit":"30000.00","minPayment":"5.00","maxPayment":"10000.00"}}'::jsonb, 'system'),
         ('promotions', '{}'::jsonb, 'system')
       ON CONFLICT (key) DO NOTHING
     `);

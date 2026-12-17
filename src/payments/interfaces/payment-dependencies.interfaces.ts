@@ -42,7 +42,17 @@ export interface CaptureHoldInput {
   readonly paymentId: string;
   readonly amount: number;
   readonly feeAmount: number;
+  readonly commissionAmount: number;
   readonly agentId?: string;
+}
+
+export interface ReverseCommissionInput {
+  readonly walletId: string;
+  readonly paymentId: string;
+  readonly agentId: string;
+  readonly amount: number;
+  readonly reason: string;
+  readonly idempotencyKey: string;
 }
 
 export interface ReleaseHoldInput {
@@ -56,11 +66,13 @@ export interface IWalletLedgerService {
   holdFunds(input: HoldFundsInput): Promise<HoldFundsResult>;
   captureHold(input: CaptureHoldInput): Promise<void>;
   releaseHold(input: ReleaseHoldInput): Promise<void>;
+  reverseCommission(input: ReverseCommissionInput): Promise<void>;
 }
 
 export interface FeeCalculationInput {
   readonly billerCategory: string;
   readonly billAmount: number;
+  readonly billerCode?: string;
   readonly promoCode?: string;
 }
 
@@ -82,7 +94,7 @@ export interface IBillerCatalogValidator {
 export interface IPaymentRuntimeRules {
   getPaymentRules(
     code: string,
-    verificationTier: 'basic' | 'verified',
+    verificationTier: 'basic' | 'verified' | 'agent',
   ): Promise<{ dailyLimit: string; minPayment: string; maxPayment: string }>;
 }
 

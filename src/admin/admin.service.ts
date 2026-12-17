@@ -22,6 +22,13 @@ import {
     PaymentFinancialRecordEntity,
     RuntimeConfigurationEntity,
 } from './admin.entities';
+import {
+    feeStrategies,
+    moneyToCents,
+    roundHalfUp,
+    type FeeRule,
+    type FeeStrategyType,
+} from '../payments/fees/fee-strategies';
 
 const CONFIG_KEYS = ['fees', 'limits', 'promotions'] as const;
 type ConfigurationKey = (typeof CONFIG_KEYS)[number];
@@ -232,7 +239,7 @@ export class AdminService implements OnModuleInit, IPaymentRuntimeRules {
 
     async getPaymentRules(
         code: string,
-        verificationTier: 'basic' | 'verified',
+        verificationTier: 'basic' | 'verified' | 'agent',
     ): Promise<{ dailyLimit: string; minPayment: string; maxPayment: string }> {
         const service = await this.services.findOne({
             where: [
@@ -332,13 +339,19 @@ export class AdminService implements OnModuleInit, IPaymentRuntimeRules {
         const defaults: Record<ConfigurationKey, Record<string, unknown>> = {
             fees: {
                 ELECTRICITY: { type: 'FIXED', value: '2.50' },
-                WATER: { type: 'FIXED', value: '2.00' },
-                MOBILE: { type: 'PERCENTAGE', value: '1.50' },
-                INTERNET: { type: 'FIXED', value: '2.50' },
+                WATER: { type: 'FIXED', value: '2.50' },
+                MOBILE: { type: 'PERCENTAGE', value: '1.50', minimum: '1.00' },
+                INTERNET: {
+                    type: 'TIERED',
+                    threshold: '200.00',
+                    lowerFee: '2.00',
+                    aboveFee: '4.00',
+                },
             },
             limits: {
                 basic: { dailyLimit: '5000.00', minPayment: '5.00', maxPayment: '10000.00' },
                 verified: { dailyLimit: '30000.00', minPayment: '5.00', maxPayment: '10000.00' },
+                agent: { dailyLimit: '30000.00', minPayment: '5.00', maxPayment: '10000.00' },
             },
             promotions: {},
         };
@@ -362,36 +375,47 @@ export class RuntimeFeeCalculator implements IFeeCalculator {
     constructor(private readonly adminService: AdminService) { }
 
     async calculate(input: FeeCalculationInput): Promise<FeeCalculationResult> {
-        const fees = await this.adminService.getConfiguration('fees') as Record<
+        const fees = await this.adminService.getConfiguration('fees') as Record<string, FeeRule>;
+        const promotions = await this.adminService.getConfiguration('promotions') as Record<
             string,
-            { type: 'FIXED' | 'PERCENTAGE'; value: string }
+            FeeRule & {
+                startAt?: string;
+                endAt?: string;
+                billerCode?: string;
+                discountType?: string;
+            }
         >;
-        const principalCents = Math.round(input.billAmount * 100);
+        const principalCents = moneyToCents(input.billAmount);
+        const zeroFeePromotion = input.billerCode
+            ? Object.values(promotions).find((promotion) =>
+                promotion.type === 'ZERO_FEE' &&
+                promotion.billerCode === input.billerCode &&
+                isWithinWindow(promotion, Date.now()),
+            )
+            : undefined;
         const rule = fees[input.billerCategory];
-        let feeCents = rule
-            ? rule.type === 'PERCENTAGE'
-                ? Math.round((principalCents * decimalToCents(rule.value)) / 10_000)
-                : decimalToCents(rule.value)
-            : 0;
+        const strategyType: FeeStrategyType | undefined = zeroFeePromotion
+            ? 'ZERO_FEE'
+            : rule?.type;
+        const strategy = strategyType ? feeStrategies[strategyType] : feeStrategies.ZERO_FEE;
+        let feeCents = strategy.calculate(principalCents, rule ?? {});
 
-        if (input.promoCode) {
-            const promotions = await this.adminService.getConfiguration('promotions') as Record<
-                string,
-                { startAt: string; endAt: string; value: string; discountType?: string }
-            >;
+        if (!zeroFeePromotion && input.promoCode) {
             const promotion = promotions[input.promoCode];
-            const now = Date.now();
-            if (promotion && now >= Date.parse(promotion.startAt) && now <= Date.parse(promotion.endAt)) {
+            if (promotion && isWithinWindow(promotion, Date.now())) {
                 const discountCents = promotion.discountType === 'PERCENTAGE'
-                    ? Math.round((feeCents * decimalToCents(promotion.value)) / 10_000)
-                    : decimalToCents(promotion.value);
-                feeCents = Math.max(0, feeCents - discountCents);
+                    ? roundHalfUp(
+                        feeCents * moneyToCents(promotion.value),
+                        10_000n,
+                    )
+                    : moneyToCents(promotion.value);
+                feeCents = feeCents > discountCents ? feeCents - discountCents : 0n;
             }
         }
 
         return {
-            feeAmount: feeCents / 100,
-            totalAmount: (principalCents + feeCents) / 100,
+            feeAmount: Number(feeCents) / 100,
+            totalAmount: Number(principalCents + feeCents) / 100,
         };
     }
 }
@@ -421,11 +445,6 @@ function requiredString(value: unknown, field: string, maxLength: number): strin
         throw new BadRequestException(`${field} must be a non-empty string of at most ${maxLength} characters`);
     }
     return value.trim();
-}
-
-function decimalToCents(value: string): number {
-    const [whole, fraction = ''] = value.split('.');
-    return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
 }
 
 function formatMoney(value: string | null | undefined): string {
@@ -480,11 +499,20 @@ function validateConfiguration(key: ConfigurationKey, value: unknown): Record<st
                 throw new BadRequestException('Each fee must be an object keyed by service code');
             }
             const rule = ruleValue as Record<string, unknown>;
-            if (rule.type !== 'FIXED' && rule.type !== 'PERCENTAGE') {
-                throw new BadRequestException(`Fee ${serviceCode} type must be FIXED or PERCENTAGE`);
+            if (rule.type === 'FIXED') {
+                rule.value = amount(rule.value, `${serviceCode}.value`);
+            } else if (rule.type === 'PERCENTAGE') {
+                rule.value = amount(rule.value, `${serviceCode}.value`);
+                if (rule.minimum !== undefined) {
+                    rule.minimum = amount(rule.minimum, `${serviceCode}.minimum`);
+                }
+            } else if (rule.type === 'TIERED') {
+                rule.threshold = amount(rule.threshold, `${serviceCode}.threshold`);
+                rule.lowerFee = amount(rule.lowerFee, `${serviceCode}.lowerFee`);
+                rule.aboveFee = amount(rule.aboveFee, `${serviceCode}.aboveFee`);
+            } else {
+                throw new BadRequestException(`Fee ${serviceCode} type must be FIXED, PERCENTAGE, or TIERED`);
             }
-            rule.value = amount(rule.value, `${serviceCode}.value`);
-            if (Number(rule.value) < 0) throw new BadRequestException('Fee values cannot be negative');
         }
     }
     if (key === 'limits') {
@@ -510,10 +538,15 @@ function validateConfiguration(key: ConfigurationKey, value: unknown): Record<st
             if (typeof promotion.startAt !== 'string' || typeof promotion.endAt !== 'string') {
                 throw new BadRequestException(`Promotion ${code} requires startAt and endAt timestamps`);
             }
-            const start = Date.parse(promotion.startAt);
-            const end = Date.parse(promotion.endAt);
-            if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
-                throw new BadRequestException(`Promotion ${code} must have a valid window with endAt after startAt`);
+            validatePromotionWindow(code, promotion.startAt, promotion.endAt);
+            if (promotion.type !== undefined && promotion.type !== 'ZERO_FEE') {
+                throw new BadRequestException(`Promotion ${code} type must be ZERO_FEE`);
+            }
+            if (promotion.type === 'ZERO_FEE') {
+                if (typeof promotion.billerCode !== 'string' || !/^[A-Z0-9_-]{1,60}$/.test(promotion.billerCode)) {
+                    throw new BadRequestException(`Promotion ${code} requires an uppercase billerCode`);
+                }
+                continue;
             }
             if (promotion.discountType !== undefined && promotion.discountType !== 'FIXED' && promotion.discountType !== 'PERCENTAGE') {
                 throw new BadRequestException(`Promotion ${code} discountType must be FIXED or PERCENTAGE`);
@@ -536,6 +569,42 @@ function cairoDayBounds(dateValue: string): { start: Date; end: Date } {
     );
     if (cairoDateKey(start) !== dateValue) throw new BadRequestException('date is invalid');
     return { start, end };
+}
+
+function isWithinWindow(
+    promotion: { startAt?: string; endAt?: string },
+    now: number,
+): boolean {
+    const start = Date.parse(promotion.startAt ?? '');
+    const end = Date.parse(promotion.endAt ?? '');
+    return Number.isFinite(start) && Number.isFinite(end) && now >= start && now <= end;
+}
+
+function validatePromotionWindow(code: string, startAt: string, endAt: string): void {
+    const start = Date.parse(startAt);
+    const end = Date.parse(endAt);
+    if (
+        !isCairoTimestamp(startAt, start) ||
+        !isCairoTimestamp(endAt, end) ||
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        end < start
+    ) {
+        throw new BadRequestException(`Promotion ${code} must have a valid window using Africa/Cairo timezone offsets`);
+    }
+}
+
+function isCairoTimestamp(value: string, instant: number): boolean {
+    const match = /(Z|([+-])(\d{2}):(\d{2}))$/i.exec(value);
+    if (!match || !Number.isFinite(instant)) return false;
+    const providedOffset = match[1].toUpperCase() === 'Z'
+        ? 'GMT+00:00'
+        : `GMT${match[2]}${match[3]}:${match[4]}`;
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Africa/Cairo',
+        timeZoneName: 'longOffset',
+    }).formatToParts(new Date(instant));
+    return parts.find((part) => part.type === 'timeZoneName')?.value === providedOffset;
 }
 
 function cairoLocalMidnight(year: number, month: number, day: number): Date {

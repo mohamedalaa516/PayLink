@@ -29,6 +29,7 @@ import {
 } from '../interfaces/payment-dependencies.interfaces';
 import { UnknownRetryScheduler } from '../retry';
 import { PaymentStateMachine, PaymentStatus } from '../state-machine';
+import { calculateAgentCommission } from '../fees/fee-strategies';
 
 export interface ProcessPaymentDto {
   readonly userId: string;
@@ -88,7 +89,7 @@ export class PaymentProcessorService {
       await this.billerCatalogValidator?.assertServiceAvailable(dto.billerCode);
       const runtimeRules = await this.paymentRuntimeRules?.getPaymentRules(
         dto.billerCode,
-        dto.verificationTier ?? 'basic',
+        dto.agentId ? 'agent' : dto.verificationTier ?? 'basic',
       );
       if (
         runtimeRules &&
@@ -100,6 +101,7 @@ export class PaymentProcessorService {
       const { feeAmount, totalAmount } = await this.feeCalculator.calculate({
         billerCategory: dto.billerCategory,
         billAmount: dto.billAmount,
+        billerCode: dto.billerCode,
         promoCode: dto.promoCode,
       });
 
@@ -176,12 +178,16 @@ export class PaymentProcessorService {
           PaymentStatus.COMPLETED,
         );
         payment.billerReference = billerResponse.billerReference;
+        payment.commissionAmount = payment.agentId
+          ? calculateAgentCommission(payment.feeAmount)
+          : 0;
 
         await this.walletLedgerService.captureHold({
           walletId: payment.walletId,
           paymentId: payment.id,
           amount: payment.totalAmount,
           feeAmount: payment.feeAmount,
+          commissionAmount: payment.commissionAmount,
           agentId: payment.agentId,
         });
 
@@ -272,8 +278,14 @@ export class PaymentProcessorService {
         paymentId: payment.id,
         amount: payment.totalAmount,
         feeAmount: payment.feeAmount,
+        commissionAmount: payment.agentId
+          ? calculateAgentCommission(payment.feeAmount)
+          : 0,
         agentId: payment.agentId,
       });
+      payment.commissionAmount = payment.agentId
+        ? calculateAgentCommission(payment.feeAmount)
+        : 0;
 
       payment = await this.paymentRepository.update(payment);
       await this.recordFinancialSafely(payment);
@@ -337,6 +349,26 @@ export class PaymentProcessorService {
     } catch {
       // Reporting persistence must not change the outcome of an external payment.
     }
+  }
+
+  async reverseAgentCommission(paymentId: string, reason: string): Promise<void> {
+    const payment = await this.paymentRepository.findById(paymentId);
+    if (!payment) throw new NotFoundException(`Payment ${paymentId} not found`);
+    if (payment.status !== PaymentStatus.COMPLETED) {
+      throw new BadRequestException('Commission can only be reversed for completed payments');
+    }
+    if (!payment.agentId || !payment.commissionAmount) return;
+    if (reason.trim().length === 0) {
+      throw new BadRequestException('A reversal reason is required');
+    }
+    await this.walletLedgerService.reverseCommission({
+      walletId: payment.walletId,
+      paymentId: payment.id,
+      agentId: payment.agentId,
+      amount: payment.commissionAmount,
+      reason,
+      idempotencyKey: `commission-reversal:${payment.id}`,
+    });
   }
 
   private async notifySafely(payment: PaymentEntity): Promise<void> {

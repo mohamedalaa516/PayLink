@@ -10,7 +10,7 @@ services:
       PORT: 3000
       DATABASE_URL: postgres://paylink:password@db:5432/paylink
       ELECTROCO_BASE_URL: http://electroco:4001
-      ELECTROCO_API_VERSION: v1
+      ELECTROCO_API_VERSION: v2
       ELECTROCO_HMAC_SECRET: electroco-v2-secret
       AQUACO_BASE_URL: http://aquaco:4002
       TOPUPNET_BASE_URL: http://topupnet:4003

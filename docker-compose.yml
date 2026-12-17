@@ -8,11 +8,25 @@ services:
     environment:
       NODE_ENV: development
       PORT: 3000
+      DATABASE_URL: postgres://paylink:password@db:5432/paylink
+      ELECTROCO_BASE_URL: http://electroco:4001
+      ELECTROCO_API_VERSION: v1
+      ELECTROCO_HMAC_SECRET: electroco-v2-secret
+      AQUACO_BASE_URL: http://aquaco:4002
+      TOPUPNET_BASE_URL: http://topupnet:4003
+      PAYLINK_CALLBACK_BASE_URL: http://app:3000
+      BILLER_TIMEOUT_MS: 10000
     volumes:
       - .:/app
       - /app/node_modules
     depends_on:
       db:
+        condition: service_healthy
+      electroco:
+        condition: service_healthy
+      aquaco:
+        condition: service_healthy
+      topupnet:
         condition: service_healthy
 
   db:
@@ -29,6 +43,51 @@ services:
       test: ["CMD-SHELL", "pg_isready -U paylink -d paylink"]
       interval: 5s
       timeout: 5s
+      retries: 5
+
+  electroco:
+    build:
+      context: ./mocks/electroco
+    ports:
+      - "${ELECTROCO_PORT:-4001}:4001"
+    environment:
+      PORT: 4001
+      ELECTROCO_HMAC_SECRET: electroco-v2-secret
+      DEFAULT_DELAY_MS: 20
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  aquaco:
+    build:
+      context: ./mocks/aquaco
+    ports:
+      - "${AQUACO_PORT:-4002}:4002"
+    environment:
+      PORT: 4002
+      DEFAULT_MIN_DELAY_MS: 2000
+      DEFAULT_MAX_DELAY_MS: 4000
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  topupnet:
+    build:
+      context: ./mocks/topupnet
+    ports:
+      - "${TOPUPNET_PORT:-4003}:4003"
+    environment:
+      PORT: 4003
+      DEFAULT_CALLBACK_URL: http://app:3000/billers/topupnet/callback
+      DEFAULT_CALLBACK_DELAY_MS: 1500
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4003/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
       retries: 5
 
 volumes:

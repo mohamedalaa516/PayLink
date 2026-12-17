@@ -7,7 +7,7 @@ import { PaymentStatus } from '../payments/state-machine';
 import { BillerCatalogService } from './biller-catalog.service';
 import { FeeStrategyType } from './biller-catalog.types';
 
-describe('BillerCatalogService & AdminReportingService', () => {
+describe('BillerCatalogService', () => {
   let catalog: BillerCatalogService;
   let paymentRepo: jest.Mocked<IPaymentRepository>;
 

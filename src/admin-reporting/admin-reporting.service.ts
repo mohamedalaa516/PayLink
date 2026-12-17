@@ -41,7 +41,9 @@ export class AdminReportingService {
 
     const dayPayments = allPayments.filter((p) => {
       if (!p.createdAt) return true;
-      return p.createdAt.toISOString().slice(0, 10) === dateUtc;
+      const dateObj = p.createdAt instanceof Date ? p.createdAt : new Date(p.createdAt);
+      if (Number.isNaN(dateObj.getTime())) return false;
+      return dateObj.toISOString().slice(0, 10) === dateUtc;
     });
 
     const grouped = new Map<

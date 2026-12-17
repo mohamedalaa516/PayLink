@@ -3,12 +3,14 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type {
   BillerResponse,
   SendPaymentInput,
 } from '../../payments/interfaces/payment-dependencies.interfaces';
 import { BILLER_CONFIG, type BillerConfig } from '../config/biller.config';
+import { BillerHttpClient } from '../http/biller-http.client';
 import type {
   BillInquiryResult,
   IExtendedBillerAdapter,
@@ -35,17 +37,18 @@ interface ElectroCoV1BillResponse {
 @Injectable()
 export class ElectroCoAdapter implements IExtendedBillerAdapter {
   readonly billerCode = 'ELECTROCO';
+  private readonly httpClient: BillerHttpClient;
 
   constructor(
     @Inject(BILLER_CONFIG) private readonly config: BillerConfig,
-  ) {}
+    @Optional() httpClient?: BillerHttpClient,
+  ) {
+    this.httpClient = httpClient ?? new BillerHttpClient();
+  }
 
   async sendPayment(input: SendPaymentInput): Promise<BillerResponse> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
-
     try {
-      const response = await fetch(
+      const response = await this.httpClient.fetchWithTimeout(
         `${this.config.electroCoBaseUrl}/api/v1/payments`,
         {
           method: 'POST',
@@ -55,8 +58,8 @@ export class ElectroCoAdapter implements IExtendedBillerAdapter {
             meterNumber: input.accountNumber,
             amount: input.billAmount,
           }),
-          signal: controller.signal,
         },
+        this.config.timeoutMs,
       );
 
       if (response.status >= 500) {
@@ -77,26 +80,23 @@ export class ElectroCoAdapter implements IExtendedBillerAdapter {
 
       return {
         outcome: 'REFUSED',
-        reason: this.formatReason(data.errorCode, data.message, 'ElectroCo refused payment'),
+        reason: this.formatReason(
+          data.errorCode,
+          data.message,
+          'ElectroCo refused payment',
+        ),
       };
     } catch (error) {
       return this.handleTransportError(error);
-    } finally {
-      clearTimeout(timer);
     }
   }
 
   async queryPaymentStatus(paymentId: string): Promise<BillerResponse> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
-
     try {
-      const response = await fetch(
+      const response = await this.httpClient.fetchWithTimeout(
         `${this.config.electroCoBaseUrl}/api/v1/payments/${encodeURIComponent(paymentId)}`,
-        {
-          method: 'GET',
-          signal: controller.signal,
-        },
+        { method: 'GET' },
+        this.config.timeoutMs,
       );
 
       if (response.status === 404 || response.status >= 500) {
@@ -118,7 +118,11 @@ export class ElectroCoAdapter implements IExtendedBillerAdapter {
       if (data.status === 'REFUSED') {
         return {
           outcome: 'REFUSED',
-          reason: this.formatReason(data.errorCode, data.message, 'ElectroCo refused payment'),
+          reason: this.formatReason(
+            data.errorCode,
+            data.message,
+            'ElectroCo refused payment',
+          ),
         };
       }
 
@@ -128,22 +132,15 @@ export class ElectroCoAdapter implements IExtendedBillerAdapter {
       };
     } catch (error) {
       return this.handleTransportError(error);
-    } finally {
-      clearTimeout(timer);
     }
   }
 
   async inquireBill(accountNumber: string): Promise<BillInquiryResult> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
-
     try {
-      const response = await fetch(
+      const response = await this.httpClient.fetchWithTimeout(
         `${this.config.electroCoBaseUrl}/api/v1/bills/${encodeURIComponent(accountNumber)}`,
-        {
-          method: 'GET',
-          signal: controller.signal,
-        },
+        { method: 'GET' },
+        this.config.timeoutMs,
       );
 
       const data = (await response.json()) as ElectroCoV1BillResponse;
@@ -160,7 +157,7 @@ export class ElectroCoAdapter implements IExtendedBillerAdapter {
         );
       }
 
-      const result: BillInquiryResult = {
+      return {
         billerCode: this.billerCode,
         accountNumber: data.meterNumber,
         customerName: data.customerName,
@@ -168,8 +165,6 @@ export class ElectroCoAdapter implements IExtendedBillerAdapter {
         currency: data.currency || 'EGP',
         ...(data.dueDate ? { dueDate: data.dueDate } : {}),
       };
-
-      return result;
     } catch (error) {
       if (
         error instanceof NotFoundException ||
@@ -180,8 +175,6 @@ export class ElectroCoAdapter implements IExtendedBillerAdapter {
       throw new BadGatewayException(
         `ElectroCo bill inquiry failed or timed out: ${error instanceof Error ? error.message : 'Unknown error'}`,
       );
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -195,7 +188,7 @@ export class ElectroCoAdapter implements IExtendedBillerAdapter {
   }
 
   private handleTransportError(error: unknown): BillerResponse {
-    if (error instanceof Error && error.name === 'AbortError') {
+    if (this.httpClient.isAbortError(error)) {
       return {
         outcome: 'TIMEOUT',
         reason: `ElectroCo request timed out after ${this.config.timeoutMs}ms`,

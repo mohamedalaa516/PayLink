@@ -3,12 +3,14 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type {
   BillerResponse,
   SendPaymentInput,
 } from '../../payments/interfaces/payment-dependencies.interfaces';
 import { BILLER_CONFIG, type BillerConfig } from '../config/biller.config';
+import { BillerHttpClient } from '../http/biller-http.client';
 import type {
   BillInquiryResult,
   IExtendedBillerAdapter,
@@ -35,17 +37,18 @@ interface TopUpNetAccountResponse {
 @Injectable()
 export class TopUpNetAdapter implements IExtendedBillerAdapter {
   readonly billerCode = 'TOPUPNET';
+  private readonly httpClient: BillerHttpClient;
 
   constructor(
     @Inject(BILLER_CONFIG) private readonly config: BillerConfig,
-  ) {}
+    @Optional() httpClient?: BillerHttpClient,
+  ) {
+    this.httpClient = httpClient ?? new BillerHttpClient();
+  }
 
   async sendPayment(input: SendPaymentInput): Promise<BillerResponse> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
-
     try {
-      const response = await fetch(
+      const response = await this.httpClient.fetchWithTimeout(
         `${this.config.topUpNetBaseUrl}/api/v1/topups`,
         {
           method: 'POST',
@@ -56,8 +59,8 @@ export class TopUpNetAdapter implements IExtendedBillerAdapter {
             amount: input.billAmount,
             callbackUrl: `${this.config.callbackBaseUrl}/billers/topupnet/callback`,
           }),
-          signal: controller.signal,
         },
+        this.config.timeoutMs,
       );
 
       if (response.status >= 500) {
@@ -96,22 +99,15 @@ export class TopUpNetAdapter implements IExtendedBillerAdapter {
       };
     } catch (error) {
       return this.handleTransportError(error);
-    } finally {
-      clearTimeout(timer);
     }
   }
 
   async queryPaymentStatus(paymentId: string): Promise<BillerResponse> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
-
     try {
-      const response = await fetch(
+      const response = await this.httpClient.fetchWithTimeout(
         `${this.config.topUpNetBaseUrl}/api/v1/topups/${encodeURIComponent(paymentId)}`,
-        {
-          method: 'GET',
-          signal: controller.signal,
-        },
+        { method: 'GET' },
+        this.config.timeoutMs,
       );
 
       if (response.status === 404 || response.status >= 500) {
@@ -144,22 +140,15 @@ export class TopUpNetAdapter implements IExtendedBillerAdapter {
       };
     } catch (error) {
       return this.handleTransportError(error);
-    } finally {
-      clearTimeout(timer);
     }
   }
 
   async inquireBill(accountNumber: string): Promise<BillInquiryResult> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
-
     try {
-      const response = await fetch(
+      const response = await this.httpClient.fetchWithTimeout(
         `${this.config.topUpNetBaseUrl}/api/v1/accounts/${encodeURIComponent(accountNumber)}`,
-        {
-          method: 'GET',
-          signal: controller.signal,
-        },
+        { method: 'GET' },
+        this.config.timeoutMs,
       );
 
       const data = (await response.json()) as TopUpNetAccountResponse;
@@ -193,13 +182,11 @@ export class TopUpNetAdapter implements IExtendedBillerAdapter {
       throw new BadGatewayException(
         `TopUpNet inquiry failed or timed out: ${error instanceof Error ? error.message : 'Unknown error'}`,
       );
-    } finally {
-      clearTimeout(timer);
     }
   }
 
   private handleTransportError(error: unknown): BillerResponse {
-    if (error instanceof Error && error.name === 'AbortError') {
+    if (this.httpClient.isAbortError(error)) {
       return {
         outcome: 'TIMEOUT',
         reason: `TopUpNet request timed out after ${this.config.timeoutMs}ms`,

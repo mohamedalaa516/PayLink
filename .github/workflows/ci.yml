@@ -9,7 +9,6 @@ on:
 
 jobs:
   build-lint-test:
-    name: Build, Lint, Test & Coverage (>= 70%)
     runs-on: ubuntu-latest
 
     steps:

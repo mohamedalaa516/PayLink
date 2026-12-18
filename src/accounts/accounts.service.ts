@@ -6,10 +6,10 @@ import {
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 
-import { isUniqueViolation } from '../../common/database/postgres-error';
-import { Account } from '../../database/entities/account.entity';
-import { Customer } from '../../database/entities/customer.entity';
-import { Wallet } from '../../database/entities/wallet.entity';
+import { isUniqueViolation } from '../common/database/postgres-error';
+import { Account } from '../database/entities/account.entity';
+import { Customer } from '../database/entities/customer.entity';
+import { Wallet } from '../database/entities/wallet.entity';
 import { AuditService } from '../audit/audit.service';
 import { WalletService } from '../wallet/wallet.service';
 import { AccountResponseDto } from './dto/account-response.dto';
@@ -75,11 +75,6 @@ export class AccountsService {
           entityId: account.id,
           amount: null,
           reason: 'Customer registered a basic account and an empty wallet',
-          metadata: {
-            verificationLevel: 'BASIC',
-            dailyLimit: BASIC_DAILY_LIMIT,
-            walletId: wallet.id,
-          },
         },
         manager,
       );

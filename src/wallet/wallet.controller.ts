@@ -7,9 +7,11 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiBearerAuth,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
@@ -19,6 +21,7 @@ import { WalletBalanceDto } from './dto/wallet-balance.dto';
 import { WalletService } from './wallet.service';
 
 @ApiTags('wallets')
+@ApiBearerAuth('JWT')
 @Controller('accounts/:accountId/wallet')
 export class WalletController {
   constructor(
@@ -29,7 +32,10 @@ export class WalletController {
   @Get()
   @ApiOperation({
     summary: 'View the ledger-derived balance of an account wallet',
+    description:
+      'Returns settled, held, and available balances derived from immutable ledger entries. Requires the customer JWT as a bearer token.',
   })
+  @ApiParam({ name: 'accountId', description: 'Numeric account id', example: '42' })
   @ApiOkResponse({ type: WalletBalanceDto })
   @ApiBadRequestResponse({ description: 'Account id is invalid' })
   @ApiNotFoundResponse({ description: 'Account or wallet was not found' })

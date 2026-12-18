@@ -93,6 +93,7 @@ export class PaymentProcessorService {
         userId: dto.userId,
         billAmount: dto.billAmount,
         idempotencyKey: dto.idempotencyKey,
+        paymentId: payment.id,
       });
 
       if (!fraudResult.passed) {

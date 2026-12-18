@@ -5,10 +5,10 @@ import {
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 
-import { Commission } from '../../database/entities/commission.entity';
-import { Hold } from '../../database/entities/hold.entity';
-import { Payment } from '../../database/entities/payment.entity';
-import { Wallet } from '../../database/entities/wallet.entity';
+import { Commission } from '../database/entities/commission.entity';
+import { Hold } from '../database/entities/hold.entity';
+import { Payment } from '../database/entities/payment.entity';
+import { Wallet } from '../database/entities/wallet.entity';
 import { HoldService } from './hold.service';
 import { LedgerService } from './ledger.service';
 import { WalletService } from './wallet.service';

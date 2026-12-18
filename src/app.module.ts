@@ -4,6 +4,8 @@ import { AppService } from './app.service';
 import { BillerIntegrationModule } from './billers/biller-integration.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { FraudModule } from './fraud/fraud.module';
+import { AccountsModule } from './accounts/accounts.module';
+import { WalletModule } from './wallet/wallet.module';
 
 @Module({
   imports: [
@@ -34,6 +36,8 @@ import { FraudModule } from './fraud/fraud.module';
     ),
     BillerIntegrationModule,
     FraudModule,
+    AccountsModule,
+    WalletModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -9,8 +9,8 @@ import { DataSource, EntityManager } from 'typeorm';
 import {
   assertPositiveMoney,
   compareMoney,
-} from '../../common/money/money.util';
-import { Wallet } from '../../database/entities/wallet.entity';
+} from '../common/money/money.util';
+import { Wallet } from '../database/entities/wallet.entity';
 import { LedgerService } from './ledger.service';
 
 export interface WalletBalanceSummary {

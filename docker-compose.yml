@@ -22,6 +22,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
       electroco:
         condition: service_healthy
       aquaco:
@@ -44,6 +45,18 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+  redis:
+    image: redis:7-alpine
+    container_name: billpay-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    volumes:
+      - redis_data:/data
 
   electroco:
     build:
@@ -91,4 +104,5 @@ services:
       retries: 5
 
 volumes:
+  redis_data:
   postgres_data:

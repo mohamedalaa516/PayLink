@@ -4,7 +4,7 @@ import { AbstractFraudHandler } from './abstract-fraud.handler';
 
 import {
   FRAUD_DATA_PROVIDER,
-  IFraudDataProvider,
+  type IFraudDataProvider,
   FraudCheckContext,
   FraudCheckResult,
 } from '../interfaces/fraud.types';

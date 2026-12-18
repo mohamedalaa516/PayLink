@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AccountsModule } from './accounts/accounts.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { BillerIntegrationModule } from './billers/biller-integration.module';
-import { TypeOrmModule } from '@nestjs/typeorm';
 import { FraudModule } from './fraud/fraud.module';
-import { AccountsModule } from './accounts/accounts.module';
+import { HealthModule } from './health/health.module';
 import { WalletModule } from './wallet/wallet.module';
 
 @Module({
@@ -35,6 +36,7 @@ import { WalletModule } from './wallet/wallet.module';
           },
     ),
     BillerIntegrationModule,
+    HealthModule,
     FraudModule,
     AccountsModule,
     WalletModule,

@@ -14,11 +14,11 @@ import {
   compareMoney,
   percentageOf,
   toStorageDecimal,
-} from '../../common/money/money.util';
-import { Commission } from '../../database/entities/commission.entity';
-import { Hold } from '../../database/entities/hold.entity';
-import { Payment } from '../../database/entities/payment.entity';
-import { Wallet } from '../../database/entities/wallet.entity';
+} from '../common/money/money.util';
+import { Commission } from '../database/entities/commission.entity';
+import { Hold } from '../database/entities/hold.entity';
+import { Payment } from '../database/entities/payment.entity';
+import { Wallet } from '../database/entities/wallet.entity';
 import {
   CaptureHoldParams,
   HoldFundsParams,

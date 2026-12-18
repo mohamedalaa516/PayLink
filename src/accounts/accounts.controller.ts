@@ -1,11 +1,13 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
 
@@ -14,6 +16,7 @@ import { AccountResponseDto } from './dto/account-response.dto';
 import { RegisterAccountDto } from './dto/register-account.dto';
 
 @ApiTags('accounts')
+@ApiBearerAuth('JWT')
 @Controller('accounts')
 export class AccountsController {
   constructor(private readonly accountsService: AccountsService) {}
@@ -35,7 +38,11 @@ export class AccountsController {
   }
 
   @Get(':accountId')
-  @ApiOperation({ summary: 'Retrieve an account without sensitive fields' })
+  @ApiOperation({
+    summary: 'Retrieve an account without sensitive fields',
+    description: 'Account-scoped read; supply the customer JWT as a bearer token.',
+  })
+  @ApiParam({ name: 'accountId', description: 'Numeric account id', example: '42' })
   @ApiOkResponse({ type: AccountResponseDto })
   @ApiBadRequestResponse({ description: 'Account id is invalid' })
   @ApiNotFoundResponse({ description: 'Account was not found' })

@@ -34,9 +34,24 @@ export class PaymentLimitsHandler extends AbstractFraudHandler {
       billAmount < this.SINGLE_PAYMENT_MIN ||
       billAmount > this.SINGLE_PAYMENT_MAX
     ) {
+      const reason = 'Payment amount is outside the allowed range';
+
+      await this.fraudDataProvider.recordAudit(
+        {
+          actorId: context.userId,
+          actorRole: 'CUSTOMER',
+          action: 'PAYMENT_REJECTED_SINGLE_LIMIT',
+          entityType: 'PAYMENT',
+          entityId: context.paymentId ?? null,
+          amount: billAmount.toFixed(4),
+          reason,
+        },
+        context.manager,
+      );
+
       return {
         passed: false,
-        reason: 'Payment amount is outside the allowed range',
+        reason,
       };
     }
 
@@ -50,12 +65,14 @@ export class PaymentLimitsHandler extends AbstractFraudHandler {
       };
     }
 
-    // Daily limits are based on verification level.
-    // The provider will supply the verification level.
-    const dailyLimit =
+    // Daily limits are based on verification level, with an account-specific
+    // override when the customer has one.
+    const defaultDailyLimit =
       account.verificationLevel === 'VERIFIED'
         ? this.VERIFIED_DAILY_LIMIT
         : this.BASIC_DAILY_LIMIT;
+    const configuredDailyLimit = account.dailyLimit ?? String(defaultDailyLimit);
+    const dailyLimit = Number(configuredDailyLimit);
 
     const now = new Date();
 
@@ -66,12 +83,29 @@ export class PaymentLimitsHandler extends AbstractFraudHandler {
         userId,
         start,
         end,
+        context.idempotencyKey,
+        context.manager,
       );
 
     if (dailyTotal + billAmount > dailyLimit) {
+      const reason = `Daily payment limit exceeded. Limit: ${configuredDailyLimit}`;
+
+      await this.fraudDataProvider.recordAudit(
+        {
+          actorId: context.userId,
+          actorRole: 'CUSTOMER',
+          action: 'PAYMENT_REJECTED_DAILY_LIMIT',
+          entityType: 'PAYMENT',
+          entityId: context.paymentId ?? null,
+          amount: billAmount.toFixed(4),
+          reason,
+        },
+        context.manager,
+      );
+
       return {
         passed: false,
-        reason: `Daily payment limit exceeded. Limit: ${dailyLimit}`,
+        reason,
       };
     }
 

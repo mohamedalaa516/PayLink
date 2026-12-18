@@ -1,10 +1,11 @@
-name: PayLink CI
+name: PayLink CI/CD Pipeline
 
 on:
   push:
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
 
 jobs:
   build-lint-test:
@@ -14,7 +15,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -23,11 +24,107 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run Linter
+      - name: Lint with oxlint
         run: npm run lint
 
-      - name: Run Tests
-        run: npm test -- --runInBand
-
-      - name: Build application
+      - name: Build NestJS application
         run: npm run build
+
+      - name: Run unit & integration tests with >= 70% domain coverage gate
+        run: npm run test:cov
+
+      - name: Publish coverage summary to job summary
+        if: always() && hashFiles('coverage/coverage-summary.json') != ''
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const summary = JSON.parse(fs.readFileSync('coverage/coverage-summary.json', 'utf8')).total;
+            const out = [
+              '### PayLink Jest Domain Coverage Report',
+              '| Metric | Covered | Total | Percentage | Gate |',
+              '| :--- | ---: | ---: | ---: | :--- |',
+              \`| **Lines** | \${summary.lines.covered} | \${summary.lines.total} | **\${summary.lines.pct}%** | >= 70% |\`,
+              \`| Statements | \${summary.statements.covered} | \${summary.statements.total} | \${summary.statements.pct}% | — |\`,
+              \`| Branches | \${summary.branches.covered} | \${summary.branches.total} | \${summary.branches.pct}% | — |\`,
+              \`| Functions | \${summary.functions.covered} | \${summary.functions.total} | \${summary.functions.pct}% | — |\`,
+            ].join('\n');
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + '\n');
+          "
+
+      - name: Upload coverage report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jest-coverage-report
+          path: coverage/
+
+      - name: Build all Docker images (app + 3 mock billers)
+        run: docker compose -f docker-compose.prod.yml build
+
+  deploy-and-verify:
+    name: Deploy Stack & Health Check (main)
+    needs: build-lint-test
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Tag rollback snapshot if previous image exists
+        run: |
+          if docker images -q paylink-app:latest | grep -q .; then
+            docker tag paylink-app:latest paylink-app:previous
+          fi
+
+      - name: Deploy full production stack via Docker Compose
+        run: docker compose -f docker-compose.prod.yml up -d --build
+
+      - name: Verify /health endpoint and ElectroCo v2 live integration
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS http://localhost:3000/health; then
+              echo ""
+              echo "Health check passed on attempt $i"
+              break
+            fi
+            echo "Waiting for PayLink app ($i/20)..."
+            sleep 2
+            if [ "$i" -eq 20 ]; then
+              docker compose -f docker-compose.prod.yml logs
+              exit 1
+            fi
+          done
+          echo "Verifying live ElectroCo v2 HMAC bill inquiry through PayLink..."
+          curl -fsS "http://localhost:3000/billers/electroco/inquiry?accountNumber=123456"
+          echo ""
+
+      - name: Record deployment & rollback steps in job summary
+        if: success()
+        run: |
+          cat << 'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ### Deployment Verified
+          - **Stack:** `app` (NestJS production), `db` (PostgreSQL 17), `electroco` (v2 HMAC), `aquaco` (SOAP/XML), `topupnet` (Async REST)
+          - **Health Check:** `GET http://localhost:3000/health` returned `200 OK`
+          - **Live Integration Check:** `GET /billers/electroco/inquiry?accountNumber=123456` returned `200 OK`
+          - **Rollback Command (Windows):** `.\scripts\rollback.ps1` (restores `paylink-app:previous` and re-verifies `/health`)
+          - **Rollback Command (Linux/CI):** `APP_IMAGE_TAG=previous docker compose -f docker-compose.prod.yml up -d --no-build app`
+          EOF
+
+      - name: Tear down ephemeral runner stack
+        if: always()
+        run: docker compose -f docker-compose.prod.yml down -v
+
+  deploy-self-hosted-laptop:
+    name: Redeploy Local Laptop Stack (Optional Self-Hosted Runner)
+    needs: build-lint-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_SELF_HOSTED_DEPLOY == 'true'
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run local deploy script with health check and automatic rollback
+        shell: pwsh
+        run: .\scripts\deploy-local.ps1

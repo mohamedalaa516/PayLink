@@ -1,5 +1,9 @@
 /* oxlint-disable typescript/unbound-method */
-import type { PaymentEntity } from './interfaces/payment-dependencies.interfaces';
+import { NotFoundException } from '@nestjs/common';
+import type {
+  IPaymentRepository,
+  PaymentEntity,
+} from './interfaces/payment-dependencies.interfaces';
 import { PaymentsController } from './payments.controller';
 import type {
   PaymentProcessorService,
@@ -12,6 +16,9 @@ describe('PaymentsController', () => {
   let paymentProcessor: jest.Mocked<
     Pick<PaymentProcessorService, 'processPayment' | 'retryUnknownPayment'>
   >;
+  let paymentRepo: jest.Mocked<IPaymentRepository> & {
+    findAll: jest.Mock<Promise<ReadonlyArray<PaymentEntity>>, []>;
+  };
 
   const mockPayment: PaymentEntity = {
     id: 'pay-001',
@@ -34,9 +41,16 @@ describe('PaymentsController', () => {
       processPayment: jest.fn().mockResolvedValue(mockPayment),
       retryUnknownPayment: jest.fn().mockResolvedValue(mockPayment),
     };
+    paymentRepo = {
+      create: jest.fn(),
+      findById: jest.fn().mockResolvedValue(mockPayment),
+      update: jest.fn(),
+      findAll: jest.fn().mockResolvedValue([mockPayment]),
+    };
 
     controller = new PaymentsController(
       paymentProcessor as unknown as PaymentProcessorService,
+      paymentRepo,
     );
   });
 
@@ -64,5 +78,20 @@ describe('PaymentsController', () => {
     expect(paymentProcessor.retryUnknownPayment).toHaveBeenCalledWith(
       'pay-001',
     );
+  });
+
+  it('GET /payments lists payments and GET /payments/:id returns or throws 404', async () => {
+    expect(await controller.listPayments()).toEqual([mockPayment]);
+    expect(await controller.getPaymentById('pay-001')).toEqual(mockPayment);
+
+    paymentRepo.findById.mockResolvedValueOnce(null);
+    await expect(controller.getPaymentById('missing')).rejects.toThrow(
+      NotFoundException,
+    );
+
+    const noRepoController = new PaymentsController(
+      paymentProcessor as unknown as PaymentProcessorService,
+    );
+    expect(await noRepoController.listPayments()).toEqual([]);
   });
 });

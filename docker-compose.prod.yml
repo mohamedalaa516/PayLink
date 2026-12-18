@@ -1,0 +1,100 @@
+services:
+  app:
+    image: paylink-app:${APP_IMAGE_TAG:-latest}
+    build:
+      context: .
+      target: production
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgres://paylink:password@db:5432/paylink
+      ELECTROCO_BASE_URL: http://electroco:4001
+      ELECTROCO_API_VERSION: v2
+      ELECTROCO_HMAC_SECRET: electroco-v2-secret
+      AQUACO_BASE_URL: http://aquaco:4002
+      TOPUPNET_BASE_URL: http://topupnet:4003
+      PAYLINK_CALLBACK_BASE_URL: http://app:3000
+      BILLER_TIMEOUT_MS: 10000
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      db:
+        condition: service_healthy
+      electroco:
+        condition: service_healthy
+      aquaco:
+        condition: service_healthy
+      topupnet:
+        condition: service_healthy
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: paylink
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: paylink
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paylink -d paylink"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  electroco:
+    image: paylink-electroco:latest
+    build:
+      context: ./mocks/electroco
+    ports:
+      - "${ELECTROCO_PORT:-4001}:4001"
+    environment:
+      PORT: 4001
+      ELECTROCO_HMAC_SECRET: electroco-v2-secret
+      DEFAULT_DELAY_MS: 20
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  aquaco:
+    image: paylink-aquaco:latest
+    build:
+      context: ./mocks/aquaco
+    ports:
+      - "${AQUACO_PORT:-4002}:4002"
+    environment:
+      PORT: 4002
+      DEFAULT_MIN_DELAY_MS: 2000
+      DEFAULT_MAX_DELAY_MS: 4000
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  topupnet:
+    image: paylink-topupnet:latest
+    build:
+      context: ./mocks/topupnet
+    ports:
+      - "${TOPUPNET_PORT:-4003}:4003"
+    environment:
+      PORT: 4003
+      DEFAULT_CALLBACK_URL: http://app:3000/billers/topupnet/callback
+      DEFAULT_CALLBACK_DELAY_MS: 1500
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4003/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  postgres_data:

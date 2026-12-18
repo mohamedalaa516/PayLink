@@ -11,6 +11,7 @@ export interface FraudValidationInput {
   readonly userId: string;
   readonly billAmount: number;
   readonly idempotencyKey: string;
+  readonly paymentId?: string;
 }
 
 export interface FraudValidationResult {

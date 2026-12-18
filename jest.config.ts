@@ -23,6 +23,8 @@ const config: Config = {
     'libs/**/*.(t|j)s',
     'apps/**/*.(t|j)s',
     '!src/main.ts',
+    '!src/database/**',
+    '!src/common/database/**',
     '!src/**/*.module.ts',
     '!src/**/index.ts',
     '!src/**/*.interface.ts',

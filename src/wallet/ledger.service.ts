@@ -7,8 +7,8 @@ import {
   parseMoney,
   subtractMoney,
   toStorageDecimal,
-} from '../../common/money/money.util';
-import { LedgerEntry } from '../../database/entities/ledger-entry.entity';
+} from '../common/money/money.util';
+import { LedgerEntry } from '../database/entities/ledger-entry.entity';
 
 export type LedgerEntryType = LedgerEntry['type'];
 export type LedgerDirection = LedgerEntry['direction'];

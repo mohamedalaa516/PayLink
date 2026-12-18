@@ -14,7 +14,7 @@ import {
 } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
 
-import { Account } from '../../database/entities/account.entity';
+import { Account } from '../database/entities/account.entity';
 import { WalletBalanceDto } from './dto/wallet-balance.dto';
 import { WalletService } from './wallet.service';
 

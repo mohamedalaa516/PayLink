@@ -22,8 +22,25 @@ const config: Config = {
     'src/**/*.(t|j)s',
     'libs/**/*.(t|j)s',
     'apps/**/*.(t|j)s',
+    '!src/main.ts',
+    '!src/database/**',
+    '!src/common/database/**',
+    '!src/**/*.module.ts',
+    '!src/**/index.ts',
+    '!src/**/*.interface.ts',
+    '!src/**/*.interfaces.ts',
+    '!src/**/*.types.ts',
+    '!src/**/*.dto.ts',
+    '!src/**/*.entity.ts',
+    '!src/**/*.spec.ts',
   ],
   coverageDirectory: './coverage',
+  coverageReporters: ['text', 'lcov', 'json-summary'],
+  coverageThreshold: {
+    global: {
+      lines: 70,
+    },
+  },
   testEnvironment: 'node',
 };
 

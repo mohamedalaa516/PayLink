@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
+import { PaymentPersistenceModule } from '../payments/persistence/payment-persistence.module';
 import { BILLER_ADAPTER_FACTORY } from '../payments/interfaces/payment-dependencies.interfaces';
 import { PaymentStateMachine } from '../payments/state-machine';
+import { WalletModule } from '../wallet/wallet.module';
 import { AquaCoAdapter } from './adapters/aquaco.adapter';
 import { ElectroCoAdapter } from './adapters/electroco.adapter';
 import { TopUpNetAdapter } from './adapters/topupnet.adapter';
@@ -14,6 +16,7 @@ import { BillInquiryService } from './inquiry/bill-inquiry.service';
 import { BILLER_ADAPTERS } from './interfaces/biller-integration.interfaces';
 
 @Module({
+  imports: [PaymentPersistenceModule, WalletModule],
   controllers: [BillInquiryController, TopUpNetCallbackController],
   providers: [
     {

@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource } from 'typeorm';
 
 import { isUniqueViolation } from '../common/database/postgres-error';
 import { Account } from '../database/entities/account.entity';
@@ -155,29 +155,4 @@ function toAccountResponse(
           }
         : null,
   };
-}
-
-export function isAccountBlocked(account: Account, now = new Date()): boolean {
-  if (account.status === 'BLOCKED') {
-    return true;
-  }
-  return (
-    account.blockedUntil !== null && account.blockedUntil.getTime() > now.getTime()
-  );
-}
-
-export async function lockAccount(
-  manager: EntityManager,
-  accountId: string,
-): Promise<Account> {
-  assertAccountId(accountId);
-  const account = await manager
-    .createQueryBuilder(Account, 'a')
-    .setLock('pessimistic_write')
-    .where('a.id = :accountId', { accountId })
-    .getOne();
-  if (!account) {
-    throw new NotFoundException(`Account ${accountId} not found`);
-  }
-  return account;
 }

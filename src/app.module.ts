@@ -10,7 +10,6 @@ import { FeesCommissionsModule } from './fees-commissions/fees-commissions.modul
 import { FraudModule } from './fraud/fraud.module';
 import { HealthModule } from './health/health.module';
 import { NotificationReconciliationModule } from './notification&reconciliation/notification-reconciliation.module';
-import { PaymentRuntimeModule } from './payments/payment-runtime.module';
 import { PaymentsModule } from './payments/payments.module';
 import { WalletModule } from './wallet/wallet.module';
 
@@ -41,7 +40,6 @@ import { WalletModule } from './wallet/wallet.module';
             migrationsRun: false,
           },
     ),
-    PaymentRuntimeModule,
     FeesCommissionsModule,
     NotificationReconciliationModule,
     BillerCatalogModule,

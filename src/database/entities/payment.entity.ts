@@ -37,8 +37,9 @@ export class Payment {
   @Column({
     type: 'bigint',
     name: 'service_id',
+    nullable: true,
   })
-  serviceId: string;
+  serviceId: string | null;
 
   @Column({
     type: 'varchar',
@@ -111,8 +112,48 @@ export class Payment {
     type: 'bigint',
     name: 'idempotency_key_id',
     unique: true,
+    nullable: true,
   })
-  idempotencyKeyId: string;
+  idempotencyKeyId: string | null;
+
+  /** Processor-specific runtime columns (see AddPaymentRuntimeColumns migration). */
+  @Column({
+    type: 'bigint',
+    name: 'wallet_id',
+    nullable: true,
+  })
+  walletId: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: 50,
+    name: 'biller_code',
+    nullable: true,
+  })
+  billerCode: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: 50,
+    name: 'biller_category',
+    nullable: true,
+  })
+  billerCategory: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: 150,
+    name: 'idempotency_key',
+    nullable: true,
+  })
+  idempotencyKeyValue: string | null;
+
+  @Column({
+    type: 'bigint',
+    name: 'agent_id',
+    nullable: true,
+  })
+  agentId: string | null;
 
   @Column({
     type: 'timestamptz',

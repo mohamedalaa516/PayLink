@@ -123,7 +123,10 @@ export interface PaymentEntity {
   agentId?: string;
 }
 
-export type CreatePaymentInput = Omit<PaymentEntity, 'id'>;
+export type CreatePaymentInput = Omit<PaymentEntity, 'id'> & {
+  /** Links the persisted payment to its idempotency key row. */
+  readonly idempotencyKey?: string;
+};
 
 export interface IPaymentRepository {
   create(input: CreatePaymentInput): Promise<PaymentEntity>;

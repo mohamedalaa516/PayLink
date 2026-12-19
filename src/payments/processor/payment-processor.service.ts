@@ -87,6 +87,7 @@ export class PaymentProcessorService {
         retryCount: 0,
         nextRetryAt: null,
         agentId: dto.agentId,
+        idempotencyKey: dto.idempotencyKey,
       });
 
       const fraudResult = await this.fraudCheckService.validate({

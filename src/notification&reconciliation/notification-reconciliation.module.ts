@@ -1,11 +1,13 @@
 import { Global, Module } from '@nestjs/common';
 import { NOTIFICATION_SERVICE } from '../payments/interfaces/payment-dependencies.interfaces';
+import { PaymentPersistenceModule } from '../payments/persistence/payment-persistence.module';
 import { NotificationDispatcherService } from './notification-dispatcher.service';
 import { NotificationReconciliationController } from './notification-reconciliation.controller';
 import { ReconciliationService } from './reconciliation.service';
 
 @Global()
 @Module({
+  imports: [PaymentPersistenceModule],
   controllers: [NotificationReconciliationController],
   providers: [
     {

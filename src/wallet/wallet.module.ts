@@ -13,7 +13,11 @@ import { LedgerEntry } from '../database/entities/ledger-entry.entity';
 import { Payment } from '../database/entities/payment.entity';
 import { TopUp } from '../database/entities/top-up.entity';
 import { Wallet } from '../database/entities/wallet.entity';
+import {
+  WALLET_LEDGER_SERVICE as PAYMENT_WALLET_LEDGER_SERVICE,
+} from '../payments/interfaces/payment-dependencies.interfaces';
 import { HoldService } from './hold.service';
+import { PaymentWalletLedgerService } from './payment-wallet-ledger.service';
 import { WALLET_LEDGER_SERVICE } from './interfaces/wallet-ledger.interface';
 import { LedgerService } from './ledger.service';
 import { WalletController } from './wallet.controller';
@@ -41,16 +45,23 @@ import { WalletService } from './wallet.service';
     LedgerService,
     WalletService,
     HoldService,
+    PaymentWalletLedgerService,
     {
       provide: WALLET_LEDGER_SERVICE,
       useExisting: HoldService,
+    },
+    {
+      provide: PAYMENT_WALLET_LEDGER_SERVICE,
+      useExisting: PaymentWalletLedgerService,
     },
   ],
   exports: [
     LedgerService,
     WalletService,
     HoldService,
+    PaymentWalletLedgerService,
     WALLET_LEDGER_SERVICE,
+    PAYMENT_WALLET_LEDGER_SERVICE,
   ],
 })
 export class WalletModule {}
